@@ -1,0 +1,6 @@
+node_modules/
+.work/
+dist/
+ChatExport_*/
+/FAKEBOYS-2026.mp4
+.DS_Store

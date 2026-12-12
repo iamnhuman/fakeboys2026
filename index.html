@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06080d">
+  <meta name="description" content="Год канала FAKEBOYS/1 в постах, фотографиях, звуке и реакциях. С 1 января по 12 декабря 2026.">
+  <title>FAKEBOYS/1 — Итоги 2026</title>
+  <link rel="icon" href="./public/signal.svg">
+  <link rel="stylesheet" href="./public/app/recap.css">
+  <style>body{margin:0;background:#06080d;color:#f4f7fe}</style>
+</head>
+<body>
+  <main id="app">
+    <header id="bar"></header>
+    <div class="workspace">
+      <aside id="stats" class="rail"></aside>
+      <section id="stage" aria-label="Визуализация года">
+        <canvas id="points" aria-hidden="true"></canvas>
+        <canvas id="ink" aria-hidden="true"></canvas>
+        <div id="labels"></div>
+      </section>
+      <aside id="ranking" class="rail"></aside>
+    </div>
+    <footer id="timeline"></footer>
+  </main>
+  <div id="tip" role="tooltip" hidden></div>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <div id="live" class="sr-only" aria-live="polite"></div>
+  <audio id="sound" src="./public/media/fb1.mp3" loop preload="none"></audio>
+  <noscript>Для просмотра интерактивной графики включите JavaScript.</noscript>
+  <script defer src="./public/app/recap.js"></script>
+</body>
+</html>

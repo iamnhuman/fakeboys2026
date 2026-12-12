@@ -1,0 +1,24 @@
+{
+  "name": "fakeboys-2026",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "data": "python3 tools/archive.py && node tools/media.mjs && node tools/edition.mjs && node tools/envelope.mjs && node tools/webmedia.mjs --force",
+    "build": "vite build",
+    "film": "node tools/film.mjs",
+    "dev": "npm run build && npm start",
+    "start": "vite --host 127.0.0.1 --port 5174",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/space-grotesk": "5.3.1"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "sharp": "0.35.5",
+    "vite": "8.4.2"
+  }
+}
