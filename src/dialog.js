@@ -38,7 +38,8 @@ export function dialogs(year,api){
   function displayList(){
     kind='list'
     const head=token?emoji(token)+' Реакции':order==='stars'?'Звёзды':order==='files'?'Посты с медиа':'Все публикации'
-    const label=source.month<0?'Весь год':MONTHS[source.month]
+    const label=source.month<0?'Весь год':source.days.length<year.months[source.month].days.length
+      ?source.days[0].n+'–'+pretty(source.days.at(-1).date,true):MONTHS[source.month]
     const options=[['score','По реакциям'],['time','Сначала новые'],['old','Сначала старые'],['stars','По звёздам'],['files','С медиа']]
     open(head,label+' · 2026',`
       <div class="browse-bar"><label>${icon('search',16)}<input type="search" aria-label="Поиск по постам" placeholder="Найти в постах" value="${escape(search)}"></label>

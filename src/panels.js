@@ -1,5 +1,6 @@
 import {WEEK,SHORT,TINTS,PALETTE,KEYS,num,pad,buckets,thumb,pretty,postsLabel,MEDIA,MONTHS} from './data.js'
 import {icon,emoji,escape,wordmark} from './icons.js'
+import {periodPicker,setPeriod} from './period-picker.js'
 
 export const metrics=['Публикации','Реакции','Медиафайлы','Звёзды']
 const symbols=['post','heart','photo','star']
@@ -92,15 +93,13 @@ export function timeline(year){
   </div>
   <div class="period-pick">
     <button data-action="prev" aria-label="Предыдущий месяц">${icon('prev',15)}</button>
-    <label><span id="period-label">Весь год</span>${icon('down',12)}
-    <select id="period" aria-label="Период"><option value="-1">Весь год</option>${MONTHS.map((name,i)=>`<option value="${i}">${name}</option>`).join('')}</select></label>
+    ${periodPicker(year)}
     <button data-action="next" aria-label="Следующий месяц">${icon('next',15)}</button>
   </div>`
 }
 export function showTime(p,story=false){
   const i=p.month
-  document.querySelector('#period').value=i
-  document.querySelector('#period-label').textContent=i<0?'Весь год':MONTHS[i]
+  setPeriod(i)
   document.querySelectorAll('.time-months button').forEach((b,n)=>b.classList.toggle('active',n===i))
   const a=p.days[0].i, b=p.days.at(-1).i
   document.querySelectorAll('.histogram rect').forEach((r,n)=>{r.style.opacity=n>=a&&n<=b?'1':'.21'})

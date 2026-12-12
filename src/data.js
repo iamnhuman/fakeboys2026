@@ -25,7 +25,7 @@ function aggregate(agg,p) {
   agg.stars+=p.stars
   agg.files+=p.media.length
 }
-function period(posts, days, month){
+export function period(posts, days, month){
   const hours = Array(24).fill(0)
   const heat = WEEK.map(()=>Array(24).fill(0))
   const emojis = {}, formats = {}

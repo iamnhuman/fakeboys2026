@@ -1,4 +1,5 @@
-import { MONTHS, PALETTE, SHORT, num, monthTheta, pretty, postsLabel, reactLabel, thumb, pad, MEDIA } from './data.js'
+import {storyMarkup,animateStory} from './story-card.js'
+import { MONTHS, PALETTE, SHORT, num, monthTheta, pretty, postsLabel, reactLabel, pad, MEDIA } from './data.js'
 import { TAU, clamp, randomSequence, mountain, swarmCenters, threads, generate } from './geometry.js'
 import { particleRenderer } from './gpu.js'
 import { icon, emoji } from './icons.js'
@@ -15,15 +16,17 @@ function fallback(canvas){
   let old, next
   return {
     assign(a,b){old=a;next=b},
-    render({w,h,u,rx,phase,intro,dpr,clock,px,py,loud,orbital}){
+    render({w,h,u,rx,phase,intro,dpr,clock,px,py,loud,orbital,reel=-1}){
       const k=smooth(phase)
       ctx.setTransform(dpr,0,0,dpr,w/2*dpr,h/2*dpr)
       ctx.globalCompositeOperation='source-over';ctx.fillStyle='#000';ctx.fillRect(-w/2,-h/2,w,h)
       ctx.globalCompositeOperation='lighter'
+      if(reel>=0)ctx.rotate(TAU*reel)
+      const pulse=reel<0?0:.04*sin(TAU*3*reel)
       for(let i=0;i<next.length;i+=8){
         const x=mix(old[i],next[i],k), y=mix(old[i+1],next[i+1],k), z=next[i+2]
         const size=next[i+3]*clamp(u/310,.55,1.65)
-        const f=1+orbital*(.015*sin(clock+x*7-y*5)+loud*.018)+.6*(1-intro)
+        const f=1+pulse+orbital*(.015*sin(clock+x*7-y*5)+loud*.018)+.6*(1-intro)
         const cx=rx*(x*f+px*z*.085), cy=u*(y*f+py*z*.085)
         const alpha=intro*next[i+7]*.73
         ctx.fillStyle='rgba('+floor(255*next[i+4])+','+floor(255*next[i+5])+','+floor(255*next[i+6])+','+clamp(alpha)+')'
@@ -65,10 +68,10 @@ export function createStage(year,api) {
   const atlas=new Image()
   const rng=randomSequence(346)
   const dust=Array.from({length:1150},()=>[rng()*3.6-1.8,rng()*2.25-1.125,rng(),rng()*TAU])
-  let w,h,u,rx,dpr,period=year,mode=0,lastMode=0,points=null,arrive=0,began=0,time=0
+  let w,h,u,rx,dpr,period=year,mode=0,lastMode=0,points=null,arrive=0,time=0
   let mouseX=0,mouseY=0,px=0,py=0,monthHover=-1,focusDay=-1,burst=0,story=null
   let cloud=[],cloudHit=[],viewAngle=.1,tilt=.13,spin=0,clutch=null,hoverImage=-1
-  let dirty=true,reelTime=0,still=-1,filmstrip=[]
+  let dirty=true,reelTime=0,card=null,filmstrip=[]
   atlas.onload=()=>{dirty=true}
   const frame={}
 
@@ -88,23 +91,14 @@ export function createStage(year,api) {
   function at(x,y){return 'left:'+(w*.5+x*rx)+'px;top:'+(h*.5+y*u)+'px'}
   function updateLabels(){
     let html=''
+    card=null
     if(story){
-      const {post,title,body}=story
-      html=`<button class="feature" data-post="${post.id}" style="--tone:${PALETTE[period.month]}">
-        <span class="shot"><img src="${thumb(post.media[0].index)}" alt=""><span>${icon('more',14)}</span></span>
-        <span class="date">${pretty(post.date,true)} 2026</span><b>${title}</b>
-        <span class="narrative">${body}</span>
-        <span class="film-data">${icon('heart',12)} ${num(post.score)} ${post.stars?icon('star',12)+' '+num(post.stars):''}</span></button>
-        <span class="act">${pad(period.month+1)} / 12</span>`
-      still=-1
+      labels.innerHTML=storyMarkup(story)
+      return
     }
-    if(!story && mode>0){
+    if(mode>0){
       const sub=['','Высота — реакции за день','Размер — доля реакций','Потяните, чтобы вращать'][mode]
       html+=`<div class="diagram-name"><b>${sharedLabels[mode]}</b><span>${sub}</span></div>`
-    }
-    if(story){
-      labels.innerHTML=html
-      return
     }
     if(mode===0){
       html+=year.months.map((m,i)=>{
@@ -156,15 +150,15 @@ export function createStage(year,api) {
     stage.dataset.mode=mode;stage.classList.toggle('telling',!!scene)
     core.hidden=mode!==0||!!story
     controls.classList.toggle('docked',core.hidden)
-    if(!points||lastMode!==mode||prior!==period||wasStory!==scene){
+    if(!points||lastMode!==mode||prior!==period||!!wasStory!==!!scene){
       const next=generate(mode,year,period,qty,!!story)
       renderer.assign(points||next,next)
       points=next
-      arrive=performance.now()
+      arrive=time
       if((mode===3 || story)&&!atlas.src)atlas.src='./public/media/atlas.webp'
       if(story){
         const random=randomSequence(period.month+930)
-        filmstrip=period.media.map((m,i)=>({index:m.index,phase:i/period.media.length*TAU,band:random()-.5,drift:random()}))
+        filmstrip=period.media.map((m,i)=>({index:m.index,post:m.post.id,phase:i/period.media.length*TAU,band:random()-.5,drift:random()}))
       }
       if(mode===3){
         cloud=makeCloud(period.media)
@@ -396,16 +390,19 @@ export function createStage(year,api) {
   function montage(reduce){
     const flow=reduce?.5:reelTime
     const tint=PALETTE[period.month],alpha=ctx.globalAlpha
-    const frames=story.post.media
-    const next=reduce?0:min(frames.length-1,floor(flow*frames.length))
-    if(still!==next){
-      still=next
-      const image=labels.querySelector('.shot img')
-      image.src=thumb(frames[still].index)
-      image.closest('button').dataset.index=frames[still].index
+    const local=clamp(reelTime*3-story.slot)
+    const peak=reduce?0:sin(PI*local)
+    // The date ring tracks the playhead. A bright sector follows each cut.
+    const start=-PI/2+story.slot*TAU/3
+    const sweep=start+local*TAU/3
+    ellipse(.511,'#c6d7ff36',.65)
+    ellipse(.511,tint,.9,start,start+TAU/3)
+    if(!reduce){
+      ellipse(.511,'#ffffffdc',1.6,start,sweep)
+      dot(rx*.511*cos(sweep),u*.511*sin(sweep),2.55,'#fff')
     }
     for(let i=0;i<4;i++){
-      const offset=flow*2.6+i*PI/2
+      const offset=-flow*TAU+i*PI/2
       ellipse(.53+i*.004,tint+'a0',.8,offset,offset+1.2)
       ellipse(.969,tint+'55',.65,offset,offset+.79)
     }
@@ -413,45 +410,50 @@ export function createStage(year,api) {
       const a=TAU*((d.n-1)/period.days.length)-PI/2
       const x=rx*cos(a),y=u*sin(a)
       const r=.565+d.score/2544*.15
-      line(x*.55,y*.55,x*r,y*r,tint+'8f',.9)
-      dot(x*r,y*r,1.3,'#fff')
+      const weight=reduce?0:max(0,cos(a-sweep))**42
+      line(x*.55,y*.55,x*r,y*r,weight>.25?'#fff':tint+'8f',.9+weight)
+      dot(x*r,y*r,1.3+2.2*weight,'#fff')
     }
     if(!atlas.naturalWidth)return
-    const enter=smooth(clamp(flow*5.5))*smooth(clamp((1-flow)*6))
+    const enter=.62+.38*smooth(clamp(flow*5.5))*smooth(clamp((1-flow)*6))
     for(const item of filmstrip){
-      const a=item.phase+flow*(.85+item.drift*.53)
+      const a=item.phase+flow*TAU*.73+sin(TAU*flow)*item.drift*.22
       const phase=a*(period.month%4+2)+flow*2.8+item.band*3.6
-      const z=cos(phase)
-      const r=.791+.099*sin(phase)+.19*item.band+(1-enter)*.37
+      const z=cos(phase),featured=item.post===story.post.id
+      const r=.774+.094*sin(phase)+.17*item.band+(1-enter)*.37+peak*z*.048
       const x=rx*r*cos(a),y=u*r*sin(a)
-      const diameter=u*(.07+.037*z+.03*item.band)
-      ctx.globalAlpha=alpha*enter*(.61+.36*z)
+      const diameter=u*(.07+.037*z+.03*item.band)*(featured?1.52:1+.19*peak*z)
+      ctx.globalAlpha=alpha*enter*(featured?1:.61+.36*z)
       ctx.drawImage(atlas,item.index%44*80+1,floor(item.index/44)*80+1,78,78,x-diameter/2,y-diameter/2,diameter,diameter)
-      if(z>.75){
-        ctx.strokeStyle='#ffffffa1';ctx.lineWidth=.65
+      if(featured||z>.75){
+        ctx.strokeStyle=featured?tint:'#ffffffa1';ctx.lineWidth=featured?1.4:.65
         ctx.strokeRect(x-diameter/2,y-diameter/2,diameter,diameter)
       }
     }
     ctx.globalAlpha=alpha
   }
   function draw(now,dt,loud,reduce,stopped,chapter=0){
-    if(stopped && !dirty)return
-    if(!began)began=now
-    if(reduce&&!dirty&&!clutch)return
-    dirty=false
     reelTime=chapter
+    if(story){
+      if(!card)card=animateStory(labels,story)
+      card(clamp(chapter*3-story.slot),stopped,reduce)
+    }
+    if(!dirty&&(stopped||(reduce&&!clutch)))return
+    dirty=false
     time+=reduce||stopped?0:dt
     if(!clutch && !stopped) {
       viewAngle+=reduce?0:dt*((hoverImage>=0?0:.093)+spin)
       spin*=Math.pow(.95,dt*60)
     }
     px+=((reduce?0:mouseX)-px)*.06;py+=((reduce?0:mouseY)-py)*.06
-    const phase=reduce?1:clamp((now-arrive)/1150)
-    const intro=reduce?1:smooth(clamp((now-began+160)/1320))
+    // A paused seek must already show the chosen month's colours.
+    if(story&&stopped&&time===arrive)arrive=time-1.15
+    const phase=reduce?1:clamp((time-arrive)/1.15)
+    const intro=reduce?1:smooth(clamp((time+.16)/1.32))
     const orbital=mix(lastMode===0||lastMode===3?1:0,mode===0||mode===3?1:0,phase)
     const R=rx*([1,.92,.96,1][mode]),U=mode===2?u*.88:u
-    burst*=.91
-    Object.assign(frame,{w,h,u:U,rx:R,dpr,clock:time,px,py,phase,intro,orbital,loud,burst})
+    if(!stopped)burst*=.91
+    Object.assign(frame,{reel:story&&!reduce?reelTime:-1,w,h,u:U,rx:R,dpr,clock:time,px,py,phase,intro,orbital,loud,burst})
     renderer.render(frame)
     ctx.setTransform(dpr,0,0,dpr,w/2*dpr,h/2*dpr)
     ctx.clearRect(-w/2,-h/2,w,h)

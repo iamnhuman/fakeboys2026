@@ -2,6 +2,9 @@ import "@fontsource-variable/manrope/index.css"
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/space-grotesk/latin-500.css'
 import './style.css'
+import './period-picker.css'
+import {wirePeriodPicker} from './period-picker.js'
+import {makeReel,monthMs,runtime,reelPosition,timeForDay,storyZoom} from './story-clock.js'
 import {indexYear,MONTHS,KEYS,WEEK,pad,num,pretty,postsLabel,reactLabel} from './data.js'
 import {header,leftPanel,rightPanel,timeline,showTime,stories,pageNames} from './panels.js'
 import {createStage} from './stage.js'
@@ -15,9 +18,8 @@ import bass from './bass.json'
 const $=s=>document.querySelector(s)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const audio=$('#sound')
-const timing=7500
-let on=false,level=0
-let year,period,dialog,stage,storyboard,show
+let on=false,level=0,zoom=100
+let year,period,details,dialog,stage,storyboard,show,scene
 let view=0,progress=0,story=false,playing=false,counts=null,lastFrame=0
 function hideTip(){$('#tip').hidden=true}
 function tip(e,a,b){
@@ -28,6 +30,14 @@ function tip(e,a,b){
   t.style.top=(e.clientY<t.offsetHeight+25?e.clientY+22:e.clientY-t.offsetHeight-13)+'px'
 }
 function announce(s){$('#live').textContent=s}
+function zoomBy(delta){
+  zoom=storyZoom(zoom,delta)
+  $('#stage').style.setProperty('--zoom',zoom/100)
+  $('[data-zoom="-1"]').disabled=zoom===100
+  $('[data-zoom="1"]').disabled=zoom===130
+  $('[data-zoom="0"]').textContent=zoom+'%'
+  announce('Масштаб '+zoom+'%')
+}
 async function toggleSound(){
   if(on){audio.pause();return}
   audio.volume=.64
@@ -48,46 +58,57 @@ function updateTransport(){
   $('.listen b').textContent=playing?'Пауза':story?'Продолжить':'Истории года'
   $('#stop').hidden=!story
   $('#app').classList.toggle('story',story)
+  $('#app').classList.toggle('held',story&&!playing)
   updateProgress()
 }
 function updateProgress(){
-  const seconds=story?Math.floor(progress/1000):90
+  const seconds=story?Math.floor(progress/1000):runtime/1000
   const timer=$('.listen span'), text=pad(Math.floor(seconds/60))+':'+pad(seconds%60)
   if(timer.textContent!==text)timer.textContent=text
   if(story){
-    const d=period.days
-    $('#needle').style.left=(d[0].i+(progress/timing%1)*d.length)/year.days.length*100+'%'
+    const d=details.days
+    const fraction=reelPosition(progress).fraction
+    $('#needle').style.left=(d[0].i+fraction*d.length)/year.days.length*100+'%'
+    $('#stats').style.setProperty('--scan',fraction*100+'%')
   }
 }
 function refresh(m,mode,force=false){
   const target=m<0?year:year.months[m]
-  const old=period
+  const old=details
   hideTip()
   view=mode;period=target
-  if(old!==period||force){
+  scene=story?storyboard[reelPosition(progress).index]:null
+  details=scene?.metrics||period
+  if(old!==details||force){
     const previous=[...document.querySelectorAll('[data-number]')].map(el=>+el.dataset.number)
-    $('#stats').innerHTML=leftPanel(period);$('#ranking').innerHTML=rightPanel(period)
-    if(!reduced.matches){
+    $('#stats').innerHTML=leftPanel(details);$('#ranking').innerHTML=rightPanel(details)
+    counts=null
+    if(!reduced.matches&&(!story||playing)){
       counts={start:performance.now(),from:previous,els:[...document.querySelectorAll('[data-number]')]}
       counter(counts.start)
     }
-    showTime(period,story)
+    showTime(details,story)
   }
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.view===mode)))
   $('#app').dataset.view=mode
-  stage.change(mode,period,story?storyboard[m]:null)
-  announce(pageNames[mode]+'. '+(m<0?'Весь год':MONTHS[m])+', '+postsLabel(period.stats.count)+', '+reactLabel(period.stats.score))
+  stage.change(mode,period,scene)
+  announce(scene?pretty(scene.post.date,true)+'. '+scene.title:pageNames[mode]+'. '+(m<0?'Весь год':MONTHS[m])+', '+postsLabel(period.stats.count)+', '+reactLabel(period.stats.score))
 }
 function counter(now){
-  const k=clamp((now-counts.start)/770)
+  const k=clamp((now-counts.start)/(story?460:770))
   counts.els.forEach((el,i)=>{
-    const to=period.stats[KEYS[i]]
+    const to=details.stats[KEYS[i]]
     el.textContent=num(Math.round(to+((counts.from[i]??0)-to)*(1-k)**3))
   })
   if(k===1)counts=null
 }
 function pause(){
-  if(playing){playing=false;updateTransport()}
+  if(playing){
+    playing=false
+    document.querySelectorAll('#stage video').forEach(video=>video.pause())
+    if(counts)counter(Infinity)
+    updateTransport()
+  }
   hideTip()
 }
 function endStory(){
@@ -95,17 +116,19 @@ function endStory(){
   updateTransport();refresh(-1,0,true)
 }
 function togglePlay(){
+  if(playing){pause();return}
   if(!story){
-    story=playing=true;progress=0
-    refresh(0,0,true)
+    const first=Math.max(0,period.month)
+    story=playing=true;progress=monthMs*first
+    refresh(first,0,true)
     if($('#stage').getBoundingClientRect().top<0)$('#stage').scrollIntoView({block:'center',behavior:reduced.matches?'instant':'smooth'})
-  }else playing=!playing
+  }else playing=true
   updateTransport()
 }
-function choose(m){
+function choose(m,day){
   if(story){
     if(m<0){endStory();return}
-    progress=m*timing
+    progress=day?timeForDay(storyboard,day):m*monthMs
     refresh(m,0);updateProgress()
   }else refresh(m,view)
 }
@@ -141,7 +164,7 @@ const actions={
   show:()=>show.launch(),
   play:togglePlay, stop:endStory,prev:()=>browse(-1),next:()=>browse(1),
   audio:toggleSound,info:()=>dialog.info(),expand,home:endStory,
-  activity:()=>switchView(1),reactions:()=>switchView(2),top:()=>dialog.list(period),
+  activity:()=>switchView(1),reactions:()=>switchView(2),top:()=>dialog.list(details),
   shuffle:()=>{
     const m=period.media[Math.floor(Math.random()*period.media.length)]
     dialog.post(m.post.id,m.index)
@@ -155,14 +178,15 @@ function wire(){
     if(!b)return
     hideTip()
     const data=b.dataset
+    if(data.zoom!=null&&story)zoomBy(Number(data.zoom))
     if(data.action)actions[data.action]?.()
     if(data.view!=null)switchView(+data.view)
     if(data.month!=null)choose(!story && +data.month===period.month?-1:+data.month)
     if(data.post)dialog.post(+data.post,Number(data.index))
-    if(data.stat)dialog.list(period,data.stat==='count'?'time':data.stat)
-    if(data.emoji)dialog.list(period,'score',data.emoji)
+    if(data.stat)dialog.list(details,data.stat==='count'?'time':data.stat)
+    if(data.emoji)dialog.list(details,'score',data.emoji)
   })
-  $('#period').addEventListener('change',e=>choose(+e.target.value))
+  wirePeriodPicker(choose)
   const hist=$('.histogram')
   const getDay=e=>{
     const rect=hist.getBoundingClientRect()
@@ -177,18 +201,22 @@ function wire(){
   hist.addEventListener('pointerleave',()=>{hideTip();stage.focus(-1)})
   hist.addEventListener('click',e=>{
     const d=getDay(e)
-    choose(d.month)
-    if(story){progress+=timing*(d.n-1)/period.days.length;updateProgress()}
+    choose(d.month,d)
   })
   $('#stats').addEventListener('pointermove',e=>{
     const cell=e.target.dataset.time
     if(!cell){hideTip();return}
     const [i,h]=cell.split('-').map(Number)
-    tip(e,WEEK[i]+', '+pad(h)+':00',postsLabel(period.heat[i][h]))
+    tip(e,WEEK[i]+', '+pad(h)+':00',postsLabel(details.heat[i][h]))
   })
   $('#stats').addEventListener('pointerleave',hideTip)
   document.addEventListener('keydown',e=>{
     if(dialog.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input,select,textarea'))return
+    if(story&&['+','=','-','0'].includes(e.key)){
+      e.preventDefault()
+      zoomBy(e.key==='0'?0:e.key==='-'?-1:1)
+      return
+    }
     if(e.key==='Escape'){
       if(story)endStory()
       else if(document.body.classList.contains('focus')){document.body.classList.remove('focus');expanded()}
@@ -207,10 +235,10 @@ function frame(now){
   lastFrame=now
   if(playing){
     progress+=dt
-    if(progress>=timing*12)endStory()
+    if(progress>=runtime)endStory()
     else {
-      const m=Math.floor(progress/timing)
-      if(period.month!==m){refresh(m,0);if(!reduced.matches)stage.kick()}
+      const {index,month}=reelPosition(progress)
+      if(scene!==storyboard[index]){refresh(month,0);if(!reduced.matches)stage.kick()}
       updateProgress()
     }
   }
@@ -221,12 +249,12 @@ function frame(now){
     document.querySelector('.wave').style.setProperty('--volume',level.toFixed(2))
   }
   if(show.open())show.draw(dt/1000,level,on)
-  else stage.draw(now,dt/1000,level,reduced.matches,dialog.isOpen(),progress/timing%1)
+  else stage.draw(now,dt/1000,level,reduced.matches,dialog.isOpen()||(story&&!playing),progress/monthMs%1)
   requestAnimationFrame(frame)
 }
 async function boot(){
   year=indexYear(posts)
-  storyboard=stories(year)
+  storyboard=makeReel(year,stories(year))
   $('#bar').innerHTML=header()
   $('#timeline').innerHTML=timeline(year)
   dialog=dialogs(year,{pause,silence:()=>audio.pause()})

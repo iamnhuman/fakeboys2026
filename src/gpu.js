@@ -16,6 +16,7 @@ uniform float orbital;
 uniform float loud;
 uniform float burst;
 uniform float gain;
+uniform float reel;
 out vec4 color;
 out float glow;
 void main(){
@@ -40,12 +41,38 @@ void main(){
   pos+=tangent*sin(id*.61)*(.36*swell+.23*burst);
   pos*=1.+(1.-intro)*(.75+seed);
   float spin=(1.-intro)*1.6+sin(seed*6.28)*.12*swell;
+  float lens=1.;
+  if(reel>=0.){
+    // One full turn per month. Three crests line up with the three stories.
+    // The deformation returns to zero before the next month's vertices arrive.
+    float turn=6.2831853*reel;
+    float cycle=3.*turn;
+    float crest=.5-.5*cos(cycle);
+    float braid=sin(3.*a-cycle+3.*p.z);
+    float roll=sin(2.*a+turn-2.*p.z);
+    pos+=direction*crest*(.058*braid+.035*roll+.018);
+    spin+=turn-.09*sin(cycle)+.24*crest*p.z;
+
+    // Rotate the ring out of plane around a precessing axis, then project it.
+    vec2 axis=vec2(cos(turn),sin(turn));
+    float tilt=.38*crest;
+    float side=dot(pos,axis);
+    float depth=side*sin(tilt)+p.z*cos(tilt);
+    pos+=axis*(side*(cos(tilt)-1.)-p.z*sin(tilt));
+    lens=1./(1.-.19*crest*depth);
+    pos*=lens;
+
+    float highlight=pow(max(0.,cos(a+turn-cycle+depth)),12.);
+    tint.rgb=mix(tint.rgb,vec3(.86,.96,1.),.36*highlight*crest);
+    tint.a*=1.+crest*(.45*depth+.45*highlight);
+    tint.a*=smoothstep(.43,.61,length(pos));
+  }
   pos=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*pos;
   gl_Position=vec4(pos*scale,0.,1.);
   glow=step(8.,p.w);
   float blink=.82+.2*sin(clock*1.6+id*31.);
   float flash=pow(max(0.,cos(a-wave)),24.)*orbital;
-  float size=p.w*gain*(.96+.18*flash+.16*loud);
+  float size=p.w*gain*lens*(.96+.18*flash+.16*loud);
   gl_PointSize=max(1.,size*dpr);
   color=vec4(tint.rgb,tint.a*(blink+.24*flash)*intro*(1.+loud*.35));
 }`
@@ -79,7 +106,7 @@ export function particleRenderer(canvas){
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE)
   gl.disable(gl.DEPTH_TEST)
   const buffers=[gl.createBuffer(),gl.createBuffer()]
-  const locations=Object.fromEntries('scale pointer clock dpr phase intro orbital loud burst gain'.split(' ').map(k=>[k,gl.getUniformLocation(program,k)]))
+  const locations=Object.fromEntries('scale pointer clock dpr phase intro orbital loud burst gain reel'.split(' ').map(k=>[k,gl.getUniformLocation(program,k)]))
   let count=0
   function assign(from,to) {
     count=to.length/8
@@ -99,6 +126,7 @@ export function particleRenderer(canvas){
     gl.uniform2f(locations.scale,2*rx/w,-2*u/h)
     gl.uniform2f(locations.pointer,px,py)
     gl.uniform1f(locations.gain,clamp(u/310,.58,1.85))
+    gl.uniform1f(locations.reel,frame.reel??-1)
     for(const key of ['phase','intro','clock','dpr','orbital','loud','burst']) gl.uniform1f(locations[key],frame[key])
     gl.drawArrays(gl.POINTS,0,count)
   }
